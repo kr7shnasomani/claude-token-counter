@@ -5,7 +5,7 @@
 // attachHeader on its own.
 const { load, loadWith, fakeStorage, section, t, report } = require('./harness');
 // The title selector as shipped, so a reorder of it does not break these.
-const TITLE = load('src/content/constants.js').ClaudeCounter.DOM.CHAT_MENU_TRIGGER;
+const { CHAT_MENU_TRIGGER: TITLE, HEADER_FALLBACK: HEADER } = load('src/content/constants.js').ClaudeCounter.DOM;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CONV = '00000000-0000-4000-8000-000000000000';
@@ -17,7 +17,7 @@ section('the observer reaches every tier attachHeader can use');
 for (const [label, anchor, tier] of [
 	['title testid', TITLE, 'title'],
 	['chat-header testid', '[data-testid="chat-header"]', 'header-testid'],
-	['semantic <header> only', 'header', 'semantic-header']
+	['semantic <header> only', HEADER, 'semantic-header']
 ]) {
 	const observers = [];
 	const c = loadWith({
@@ -32,6 +32,15 @@ for (const [label, anchor, tier] of [
 	c.document.contains = () => false;
 	observers.forEach((cb) => cb());
 	t(label + ': attached from the observer', ui.headerTier === tier);
+}
+
+section('selectors for the layout seen 2026-12-22');
+// The shim cannot evaluate a selector, so this pins that each part is still there.
+{
+	const { ACTIONS_HOST } = load('src/content/constants.js').ClaudeCounter.DOM;
+	t('the menu button after the title', TITLE.includes('[data-testid="chat-title-menu"]'));
+	t('the Share button where there is no group', ACTIONS_HOST.includes('[data-testid="wiggle-controls-actions-share"]'));
+	t('never the sidebar\'s own <header>', /^header:not\(aside \*/.test(HEADER));
 }
 
 section('attachHeader reports which tier it used');
@@ -59,7 +68,7 @@ section('attachHeader reports which tier it used');
 
 	({ ui, doc } = mk());
 	const bare = el(doc);
-	doc.querySelector = (s) => (s === 'header' ? bare : null);
+	doc.querySelector = (s) => (s === HEADER ? bare : null);
 	ui.attachHeader();
 	t('semantic <header> only', ui.headerTier === 'semantic-header' && bare.children.includes(ui.headerContainer));
 
@@ -83,7 +92,7 @@ section('the counter moves up to the title once it renders');
 	let titleThere = false;
 	c.document.querySelector = (sel) => {
 		if (sel === TITLE) return titleThere ? title : null;
-		if (sel === 'header') return header;
+		if (sel === HEADER) return header;
 		return null;
 	};
 	const ui = new CC.ui.CounterUI();
@@ -107,7 +116,7 @@ section('an anchor that lands inside the throttle is still found on an idle page
 	}, 'src/content/constants.js', 'src/content/ui.js');
 	const header = c.document.createElement('div');
 	let headerThere = false;
-	c.document.querySelector = (sel) => (sel === 'header' && headerThere ? header : null);
+	c.document.querySelector = (sel) => (sel === HEADER && headerThere ? header : null);
 	c.document.contains = () => false;
 	const ui = new c.ClaudeCounter.ui.CounterUI();
 	ui.initialize();
@@ -127,7 +136,7 @@ section('no header fallback away from a conversation');
 	const ui = new c.ClaudeCounter.ui.CounterUI();
 	ui.initialize();
 	const hdr = c.document.createElement('div');
-	c.document.querySelector = (s) => (s === 'header' ? hdr : null);
+	c.document.querySelector = (s) => (s === HEADER ? hdr : null);
 	ui.attachHeader();
 	t('home page: nothing attached', ui.headerTier === 'none' && hdr.children.length === 0);
 }
@@ -135,8 +144,7 @@ section('no header fallback away from a conversation');
 section('content script: a layout with only a semantic <header> still gets the counter');
 {
 	const header = { tag: 'header', children: [], appendChild(c) { this.children.push(c); return c; }, getBoundingClientRect: () => ({ width: 0, height: 0 }) };
-	// Behave like a real DOM: a selector list matches if any of its parts does.
-	const query = (sel) => (sel.split(',').map((x) => x.trim()).includes('header') ? header : null);
+	const query = (sel) => (sel === HEADER ? header : null);
 	loadWith({
 		chrome: fakeStorage(),
 		setup: (c) => { c.document.querySelector = query; }

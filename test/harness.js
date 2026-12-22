@@ -65,6 +65,7 @@ class El {
 	setAttribute(k, v) { this.attrs[k] = v; }
 	getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
 	removeAttribute(k) { delete this.attrs[k]; }
+	contains(n) { for (; n; n = n.parentElement) if (n === this) return true; return false; }
 	hasAttribute(k) { return k in this.attrs; }
 	// Handlers are recorded so a test can fire them with `fire(type, event)`.
 	addEventListener(type, fn) { ((this._handlers = this._handlers || {})[type] = (this._handlers[type] || [])).push(fn); }
@@ -93,7 +94,7 @@ function makeContext() {
 	const ctx = {
 		document, console, Date, Math, Object, String, Number, JSON, Array, Set, Map, RegExp,
 		setTimeout, clearTimeout, isNaN, parseInt, parseFloat,
-		Promise, URL, Error, TypeError, Symbol, Boolean, Function,
+		Promise, URL, AbortSignal, Error, TypeError, Symbol, Boolean, Function,
 		// main.js starts a 1s countdown on load. Left real, it would keep the test
 		// process alive forever; the suites drive `tick()` themselves instead.
 		setInterval: () => 0,

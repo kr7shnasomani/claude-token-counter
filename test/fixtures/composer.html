@@ -81,6 +81,17 @@
 	</div>
 </section>
 
+<!-- Variant 4: the named wrapper is unpainted and the box is inside it (2026-12). -->
+<section>
+	<h2>wrapper — box inside [data-cds="ChatComposer"]</h2>
+	<fieldset data-cds="ChatComposer" style="border:0; margin:0; padding:0; width:680px;">
+		<div class="composer" style="display:block; box-sizing:border-box;">
+			<div class="input" data-testid="chat-input" contenteditable>Reply to Claude…</div>
+		</div>
+		<div class="toolbar"><span>Sonnet 5.5</span><span>Auto</span></div>
+	</fieldset>
+</section>
+
 <script>
 // Loaded with a cache-buster: this fixture is re-run against edited source
 // constantly, and a stale cached ui.js silently verifies the previous version.

@@ -52,6 +52,23 @@ section('out of messages, the row goes under the notice that replaced the compos
 	t('  and is no longer reported as beside the notice', ctx.ClaudeCounter.uiVariant === 'cds');
 }
 
+section('a composer whose painted box is inside the named wrapper');
+{
+	// Seen 2026-12-22: [data-cds="ChatComposer"] is a bare <fieldset> holding the box
+	// and, below it, the model picker. The row belongs in the box.
+	const { ctx, ui } = make();
+	const [wrapper, box, input, chin] = ['fieldset', 'div', 'div', 'div'].map((tag) => ctx.document.createElement(tag));
+	wrapper.setAttribute('data-cds', 'ChatComposer');
+	wrapper.append(box, chin);
+	box.append(input);
+	input.closest = () => wrapper;
+	ctx.document.querySelector = (sel) => (sel === ctx.ClaudeCounter.DOM.CHAT_INPUT ? input : null);
+	ctx.window.getComputedStyle = (el) => ({ display: 'block', borderRadius: el === box ? '14px' : '0px', backgroundColor: el === box ? 'rgb(48, 48, 48)' : 'rgba(0, 0, 0, 0)' });
+	ui.attachUsageLine();
+	t('the row is the last thing in the box', box.children[1] === ui.usageLine && !wrapper.children.includes(ui.usageLine));
+	t('still reported as the design-system tier', ctx.ClaudeCounter.uiVariant === 'cds');
+}
+
 section('a part nobody can see is floated, after a few ticks');
 {
 	const { ctx, ui } = make();
@@ -117,6 +134,10 @@ section('only where there is a chat: not over sign-in, settings and the rest');
 	unpaint(ui.usageLine);
 	ticks(ui, 5);
 	t('not floated on a page with no chat', !ui.usageLine.classList.contains('cc-floating') && !ctx.document.body.children.includes(ui.usageLine));
+
+	ctx.window.location.pathname = '/desktop/connected/chat/00000000-0000-4000-8000-000000000000';
+	ticks(ui, 5);
+	t('nor on the desktop sign-in page that carries a chat id', !ui.usageLine.classList.contains('cc-floating') && ctx.ClaudeCounter.conversationId() === null);
 
 	ctx.window.location.pathname = '/chat/00000000-0000-4000-8000-000000000000';
 	ticks(ui, 3);

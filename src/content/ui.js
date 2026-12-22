@@ -243,21 +243,25 @@
 		return Object.assign(document.createElement('span'), { className: 'cc-sr', textContent: text });
 	}
 
+	function isPaintedCard(el) {
+		const style = window.getComputedStyle(el);
+		// These give an appended row a line of its own; a flex row does not.
+		if (!['block', 'flow-root', 'grid'].includes(style.display) && !(style.display === 'flex' && style.flexDirection === 'column')) return false;
+		if (!(parseFloat(style.borderRadius) >= 4)) return false;
+		const bg = style.backgroundColor;
+		return !!bg && bg !== 'transparent' && bg.replace(/\s/g, '') !== 'rgba(0,0,0,0)';
+	}
+
 	/**
 	 * Identify the composer card by what it looks like rather than what it is called.
 	 * Enterprise ships different markup from consumer plans - no `rounded-composer`
-	 * class - but on both variants the card is the nearest ancestor of the text input
-	 * that is a flex column with a real corner radius and a painted background.
+	 * class - but on every variant the card is the nearest ancestor of the text input
+	 * that stacks its children and has a real corner radius and a painted background.
 	 */
 	function findComposerCard(input) {
 		let el = input?.parentElement;
 		for (let hops = 0; el && el !== document.body && hops < 8; hops++, el = el.parentElement) {
-			const style = window.getComputedStyle(el);
-			if (style.display !== 'flex' || style.flexDirection !== 'column') continue;
-			if (parseFloat(style.borderRadius) < 4) continue;
-			const bg = style.backgroundColor;
-			if (!bg || bg === 'transparent' || bg.replace(/\s/g, '') === 'rgba(0,0,0,0)') continue;
-			return el;
+			if (isPaintedCard(el)) return el;
 		}
 		return null;
 	}
@@ -737,7 +741,7 @@
 				// The previous Claude design ships neither testid - only a semantic
 				// <header> - so fall through to that before giving up.
 				// Home, settings and the rest have a <header> too, and nothing to count.
-				if (!/\/chat\//.test(window.location.pathname)) {
+				if (!CC.conversationId()) {
 					this.headerTier = 'none';
 					return;
 				}
@@ -763,7 +767,7 @@
 		 * (home page, or a layout without the controls).
 		 */
 		_actionsTarget() {
-			if (!/\/chat\//.test(window.location.pathname)) return null;
+			if (!CC.conversationId()) return null;
 			const host = document.querySelector(CC.DOM.ACTIONS_HOST);
 			const hasIcons = !!host?.querySelector(CC.DOM.ACTIONS_ICON_BUTTON);
 			// An artifact panel keeps the group but hides it (seen 2026-10-08), so the
@@ -863,7 +867,7 @@
 			// Floating is for a chat whose layout left no place, not for every claude.ai
 			// page: sign-in, settings and the rest have no composer because they are not
 			// chats, and the pill showed up over them (seen on /oauth/authorize).
-			const onChat = /\/chat\//.test(window.location.pathname) || !!document.querySelector(CC.DOM.CHAT_INPUT);
+			const onChat = !!CC.conversationId() || !!document.querySelector(CC.DOM.CHAT_INPUT);
 			if (el.classList.contains('cc-floating')) {
 				if (!onChat) {
 					el.classList.remove('cc-floating');
@@ -945,7 +949,11 @@
 			}
 			if (!input) return;
 			const matched = input.closest(CC.DOM.COMPOSER_CARD);
-			const card = matched || findComposerCard(input);
+			// Since 2026-12 the named composer is an unpainted wrapper that also holds the
+			// model picker; the box itself is inside it. Appended to the wrapper, the row
+			// fell below everything, against the edge of the window.
+			const painted = matched && isPaintedCard(matched) ? matched : findComposerCard(input);
+			const card = matched && !matched.contains(painted) ? matched : painted;
 			// Still beside the notice until the composer has a card to go back into.
 			if (!card) return;
 			// Which of the three tiers actually matched. This rides along in bug
@@ -958,7 +966,7 @@
 				: matched.hasAttribute('data-cds') ? 'cds'
 					: 'class';
 
-			// The card is a flex column, so appending puts the row on its own full-width
+			// The card stacks its children, so appending puts the row on its own full-width
 			// line below the input, inside the card's padding box.
 			if (card.lastElementChild !== this.usageLine) {
 				card.appendChild(this.usageLine);

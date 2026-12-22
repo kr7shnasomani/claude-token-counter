@@ -5,12 +5,15 @@
 
 	CC.DOM = Object.freeze({
 		// The newer layout names the same title `session-title-split` (seen 2026-10-15).
-		CHAT_MENU_TRIGGER: '[data-testid="chat-title-split"], [data-testid="session-title-split"]',
+		// Since 2026-12 there is no split, only a menu button after the title.
+		CHAT_MENU_TRIGGER: '[data-testid="chat-title-split"], [data-testid="session-title-split"], [data-testid="chat-title-menu"]',
 		CHAT_HEADER: '[data-testid="chat-header"]',
-		HEADER_FALLBACK: 'header',
+		// Never the sidebar's own <header>, which is drawn before the chat's (seen 2026-12-22).
+		HEADER_FALLBACK: 'header:not(aside *, nav *)',
 		// Claude's top-right action group (page icon, Share). The export button sits
 		// right before it, as a sibling in our own look, never inside it.
-		ACTIONS_HOST: '[data-testid="wiggle-controls-actions"]',
+		// Newer layouts have no group, only its Share button (seen 2026-12-22).
+		ACTIONS_HOST: '[data-testid="wiggle-controls-actions"], [data-testid="wiggle-controls-actions-share"]',
 		ACTIONS_ICON_BUTTON: 'button[data-cds="Button"][data-cds-icon-only]',
 		// With an artifact panel open Claude hides the action group (no icon button is
 		// left in it), but the chat header still has this icon button on its right.
@@ -27,6 +30,12 @@
 		// other two remain as fallbacks for layouts that predate it.
 		COMPOSER_CARD: '[data-cds="ChatComposer"], [class*="rounded-composer"]'
 	});
+
+	/**
+	 * The conversation this page shows, or null. Anchored: `/desktop/connected/chat/<id>`
+	 * is a "you can close this tab" page, not a chat.
+	 */
+	CC.conversationId = () => window.location.pathname.match(/^\/chat\/([^/?]+)/)?.[1] || null;
 
 	CC.SETTINGS_KEY = 'cc:settings';
 	CC.DIAG_KEY = 'cc:diag';

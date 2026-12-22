@@ -52,11 +52,19 @@ Ids that end up in a URL path are validated against `ID_PATTERN` first.
 three tiers: `[data-cds="ChatComposer"]`, Claude's own design-system attribute;
 then a `rounded-composer` class, which exists only on some variants; then by
 *shape* — the nearest ancestor of `[data-testid="chat-input"]` that is a flex
-column with a corner radius and a painted background. The header has its own
+column or block with a corner radius and a painted background. Since 2026-12 the
+`ChatComposer` element is an unpainted `<fieldset>` that also holds the model picker,
+with the painted box inside it; when the matched element is not painted, the row goes
+into the painted box within it, not the wrapper (there it hung below everything, against
+the window's edge). The header has its own
 three-tier fallback (`chat-title-split`, or `session-title-split` on the newer layout
-(seen 2026-10-15) → `chat-header` → semantic `<header>`).
+(seen 2026-10-15), or `chat-title-menu`, the button after the title, on the layout seen
+2026-12-22 → `chat-header` → semantic `<header>`). The semantic tier skips a `<header>`
+inside an `aside` or `nav`: the sidebar has one, drawn before the chat's, and the
+counter sat on Claude's logo.
 Do not replace either with a single selector; that is exactly what broke before.
-The composer tiers are not covered by a test — they need a real page — and the
+Of the composer tiers only the unpainted wrapper has a test (`test/always-shown.test.js`);
+the rest need a real page. The
 header tiers are tested only for being reachable, not for how they look, so these
 are the most fragile code here.
 The usage row wraps (`flex-wrap`, each group `flex: 1 1 240px`) rather than overlap:
@@ -113,9 +121,9 @@ as a pill (`.cc-floating`), and tried in its real place again every 30 seconds
 (no flicker: a floating part is excluded from the faster re-attach checks). It
 never floats on a guess: with no layout to ask (`getClientRects` absent, as in
 the test shim) a part counts as painted. It floats only where there is a chat (a
-`/chat/` path or a chat input on the page): sign-in, settings and the like have no
+`/chat/` path, `CC.conversationId`, or a chat input on the page): sign-in, settings and the like have no
 composer because they are not chats, and the usage pill used to appear over them
-(seen on `/oauth/authorize`); a floating part is taken down on leaving for one. Reports list what floated.
+(seen on `/oauth/authorize`, and on `/desktop/connected/chat/<id>`, which is why the path is matched from its start); a floating part is taken down on leaving for one. Reports list what floated.
 A free account out of messages has no composer either: Claude puts a notice in its place
 (`[data-testid="free-limit-panel"]`, seen 2026-10-14) and the pill used to float over the
 disclaimer below it. The row now goes right after that notice (`composer=limit` and
@@ -125,7 +133,8 @@ home when the composer returns; how it sits there needs a real page.
 
 **The export button sits beside Claude's top-right controls, never inside them.**
 It is our own element, in our own look (a quiet 32px icon button, `.cc-exportBtn--docked`),
-inserted as a *sibling* right before `[data-testid="wiggle-controls-actions"]`. An earlier
+inserted as a *sibling* right before `[data-testid="wiggle-controls-actions"]`, or before
+the Share button (`wiggle-controls-actions-share`) where there is no group (seen 2026-12-22). An earlier
 design moved it into that group wearing the classes of an icon button already there; Claude
 draws the group differently in every layout (icon buttons; an artifact panel hiding it with
 only Share inside; a task-style "Step 5 of 6" chat with only a text Share button), so each
@@ -376,7 +385,13 @@ normaliser (`CC.usageWindow`) exist once and are shared, not mirrored.
 The content script mirrors each usage reading into `chrome.storage.local`
 (`cc:usageSnapshot`); the popup renders that snapshot with a timestamp. Pressing
 refresh requests the optional claude.ai host permission at that moment, so the
-popup asks for nothing at install.
+popup asks for nothing at install. It then asks an open claude.ai tab for the reading
+(`cc:usage` over `runtime` messaging, answered by `answerPopup` in `main.js`) and
+fetches for itself only if no tab answers: a signed-in Team account was told to sign in
+(2026-12), because the popup's own request got a 401/403. The exact cause was not
+reproduced; Cloudflare's bot check answers 403 on that API too, so a refusal is worded
+"Open claude.ai, then refresh", never as being signed out. `test/popup-refresh.test.js`
+covers it.
 
 Settings (`cc:settings`) are written by the popup and applied by
 `ui.applySettings()` via `storage.onChanged`, so open tabs update without a
@@ -388,13 +403,13 @@ reveal a row that has no data behind it.
 `test/harness.js` runs the real content scripts in Node against a small DOM
 shim, so the suites exercise shipped code rather than a copy. When a test fails
 in a way that looks impossible, suspect the shim before the code — it has been
-wrong four times: `classList` not reflecting `className`, a missing
+wrong five times: `classList` not reflecting `className`, a missing
 `createElementNS`, the reverse of the first — `className` not reflecting
 later `classList` mutations, which let a snapshot record a marker as hidden
 while `classList` reported it visible (the set is the single source of truth now
 and the string derives from it, as in a real element) — and `appendChild` leaving
 a node in its old parent as well, which hid a usage row stranded beside the limit
-notice. The shim has `after` too, as the code uses it.
+notice, and elements having no `contains`. The shim has `after` too, as the code uses it.
 
 `test/security.test.js` is a guard, not documentation: it fails on `eval`,
 `innerHTML`, widened permissions, anything web-accessible, a page-world script
@@ -437,9 +452,9 @@ it:
 python3 -m http.server 8777   # then open /test/fixtures/composer.html
 ```
 
-It builds all three composer variants — `[data-cds="ChatComposer"]`, the
-`rounded-composer` class, and one with neither so the shape heuristic has to
-find it — and attaches a real `CounterUI` to each, plus a mock Claude header for the
+It builds four composer variants — `[data-cds="ChatComposer"]`, the
+`rounded-composer` class, one with neither so the shape heuristic has to
+find it, and the unpainted `ChatComposer` wrapper with the box inside — and attaches a real `CounterUI` to each, plus a mock Claude header for the
 counter chip. It has already earned its
 keep twice: it caught `uiVariant` reporting `new` for two different layouts, and
 `.cc-usageRow` having no layout of its own. Both were invisible to `npm test`.

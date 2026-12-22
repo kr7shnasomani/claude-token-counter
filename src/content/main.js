@@ -5,11 +5,6 @@
 	if (CC.__started) return;
 	CC.__started = true;
 
-	function getConversationId() {
-		const match = window.location.pathname.match(/\/chat\/([^/?]+)/);
-		return match ? match[1] : null;
-	}
-
 	function getOrgIdFromCookie() {
 		try {
 			return document.cookie
@@ -449,7 +444,7 @@
 
 	async function handleUrlChange() {
 		const previous = currentConversationId;
-		currentConversationId = getConversationId();
+		currentConversationId = CC.conversationId();
 		if (currentConversationId !== previous) {
 			countSeen = false;
 			emptyRefreshes = 0;
@@ -546,7 +541,26 @@
 		});
 	}
 
+	// The popup's refresh asks an open tab first: claude.ai can refuse a request from
+	// the extension's own page (a 403) that it answers here. Only this extension's own
+	// pages can reach runtime.onMessage.
+	function answerPopup() {
+		const runtime = globalThis.browser?.runtime || globalThis.chrome?.runtime;
+		runtime?.onMessage?.addListener((message, _sender, sendResponse) => {
+			if (message?.type !== 'cc:usage') return undefined;
+			(async () => {
+				// The cookie first: a tab open since before an org switch remembers the old one.
+				const orgId = getOrgIdFromCookie() || currentOrgId;
+				if (!orgId) return null;
+				// The plan as known now, or null: a slow lookup must not hold up the numbers.
+				return { orgId, raw: await CC.bridge.requestUsage(orgId), plan: orgId === currentOrgId ? planLabel : null };
+			})().then(sendResponse, () => sendResponse(null));
+			return true; // answered later
+		});
+	}
+
 	// Initial attach + fetches
+	answerPopup();
 	loadSettings();
 	watchSettings();
 	watchStreaming();

@@ -130,6 +130,61 @@
 		}
 	}
 
+	// For a tab that does not answer in time.
+	const TAB_ANSWER_MS = 4000;
+	// The refresh button is disabled while it waits, so no wait may be endless.
+	const FETCH_MS = 10000;
+
+	/** Usage as an open claude.ai tab reads it: `{ orgId, plan, raw }`, or null. */
+	async function askOpenTab() {
+		const tabsApi = globalThis.browser?.tabs || globalThis.chrome?.tabs;
+		try {
+			// A sleeping tab never answers; it would only use up the wait.
+			const tabs = (await tabsApi.query({ url: CLAUDE_ORIGIN })).filter((tab) => !tab.frozen && !tab.discarded);
+			tabs.sort((a, b) => Number(b.active) - Number(a.active));
+			for (const tab of tabs.slice(0, 3)) {
+				const answer = await Promise.race([
+					tabsApi.sendMessage(tab.id, { type: 'cc:usage' }).catch(() => null),
+					new Promise((resolve) => setTimeout(resolve, TAB_ANSWER_MS, null))
+				]);
+				if (ID_PATTERN.test(answer?.orgId) && answer.raw) return answer;
+			}
+		} catch {
+			// no tabs to ask; the caller fetches instead
+		}
+		return null;
+	}
+
+	/**
+	 * The same reading without a tab, so a first run works without ever having opened
+	 * claude.ai. A string is the reason there is none, to show as it is.
+	 */
+	async function askDirectly() {
+		// A refusal is not proof of being signed out: claude.ai's bot check answers 403
+		// too. Opening the site settles either.
+		const REFUSED = 'Open claude.ai, then refresh';
+		const refused = (res) => res.status === 401 || res.status === 403;
+
+		let orgId = ID_PATTERN.test(current?.orgId) ? current.orgId : null;
+		let plan = current?.plan || null;
+		if (!orgId || !plan) {
+			const orgRes = await fetch('https://claude.ai/api/organizations', { credentials: 'include', signal: AbortSignal.timeout(FETCH_MS) });
+			if (refused(orgRes)) return REFUSED;
+			if (!orgRes.ok) throw new Error(String(orgRes.status));
+			const payload = await orgRes.json();
+			const list = Array.isArray(payload) ? payload : [payload];
+			const org = list.find((o) => o?.uuid === orgId) || list[0];
+			orgId = ID_PATTERN.test(org?.uuid) ? org.uuid : orgId;
+			plan = CC.planFromOrg(org);
+		}
+		if (!orgId) return 'No account found';
+
+		const res = await fetch('https://claude.ai/api/organizations/' + orgId + '/usage', { credentials: 'include', signal: AbortSignal.timeout(FETCH_MS) });
+		if (refused(res)) return REFUSED;
+		if (!res.ok) throw new Error(String(res.status));
+		return { orgId, plan, raw: await res.json() };
+	}
+
 	async function refresh() {
 		const button = document.getElementById('refresh');
 		const stamp = document.getElementById('stamp');
@@ -142,37 +197,15 @@
 				return;
 			}
 
-			// With host access the popup can discover the account on its own, so a
-			// first run works without ever having opened claude.ai in a tab.
-			let orgId = ID_PATTERN.test(current?.orgId) ? current.orgId : null;
-			let plan = current?.plan || null;
-			if (!orgId || !plan) {
-				const orgRes = await fetch('https://claude.ai/api/organizations', { credentials: 'include' });
-				if (orgRes.status === 401 || orgRes.status === 403) {
-					stamp.textContent = 'Sign in to claude.ai first';
-					return;
-				}
-				if (!orgRes.ok) throw new Error(String(orgRes.status));
-				const payload = await orgRes.json();
-				const list = Array.isArray(payload) ? payload : [payload];
-				const org = list.find((o) => o?.uuid === orgId) || list[0];
-				orgId = ID_PATTERN.test(org?.uuid) ? org.uuid : orgId;
-				plan = CC.planFromOrg(org);
-			}
-			if (!orgId) {
-				stamp.textContent = 'No account found';
+			const answer = (await askOpenTab()) || (await askDirectly());
+			if (typeof answer === 'string') {
+				stamp.textContent = answer;
 				return;
 			}
-
-			const res = await fetch('https://claude.ai/api/organizations/' + orgId + '/usage', {
-				credentials: 'include'
-			});
-			if (res.status === 401 || res.status === 403) {
-				stamp.textContent = 'Sign in to claude.ai first';
-				return;
-			}
-			if (!res.ok) throw new Error(String(res.status));
-			const raw = await res.json();
+			const { orgId, raw } = answer;
+			// Another account's figures must not fill the gaps in this one's.
+			if (current?.orgId !== orgId) current = null;
+			const plan = answer.plan || current?.plan || null;
 
 			// Plans whose usage endpoint reports nothing would otherwise wipe a good
 			// reading that came from the message stream. Keep what we already had.
