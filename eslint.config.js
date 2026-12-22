@@ -6,7 +6,7 @@ const js = require('@eslint/js');
 const browser = {
 	document: 'readonly', window: 'readonly', navigator: 'readonly', location: 'readonly',
 	console: 'readonly', fetch: 'readonly', Request: 'readonly', Response: 'readonly',
-	Blob: 'readonly', URL: 'readonly', Headers: 'readonly', FormData: 'readonly',
+	Blob: 'readonly', URL: 'readonly', Headers: 'readonly', FormData: 'readonly', AbortSignal: 'readonly',
 	setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
 	MutationObserver: 'readonly', TextEncoder: 'readonly', TextDecoder: 'readonly', DecompressionStream: 'readonly', CompressionStream: 'readonly',
 	crypto: 'readonly', history: 'readonly', Intl: 'readonly', getComputedStyle: 'readonly',
