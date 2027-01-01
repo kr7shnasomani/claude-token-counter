@@ -31,22 +31,26 @@ function sse(events) {
 /** Load the real bridge into a page-world sandbox whose fetch is `fakeFetch`. */
 function loadBridge(fakeFetch) {
 	const posted = [];
+	let onMessage;
 	const window = {
 		fetch: fakeFetch,
 		location: { origin: 'https://claude.ai', href: 'https://claude.ai/chat/x' },
 		postMessage: (msg) => posted.push(msg),
-		addEventListener() {},
+		addEventListener: (type, fn) => { if (type === 'message') onMessage = fn; },
 		dispatchEvent() {}
 	};
 	const ctx = vm.createContext({
 		window, posted,
 		history: { pushState() {}, replaceState() {} },
 		CustomEvent: class { constructor(type) { this.type = type; } },
-		Request, Response, ReadableStream, TextDecoder, TextEncoder, URL, crypto, console, Blob, DecompressionStream, CompressionStream
+		Request, Response, ReadableStream, TextDecoder, TextEncoder, URL, crypto, console, Blob, DecompressionStream, CompressionStream, TransformStream, atob
 	});
 	vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src/injected/bridge.js'), 'utf8'), ctx);
-	const types = () => posted.map((m) => m.type);
-	return { fetch: window.fetch, posted, types };
+	// What a bug report says about the stream is checked on its own, by streams().
+	const types = () => posted.map((m) => m.type).filter((x) => x !== 'cc:stream');
+	const streams = () => posted.filter((m) => m.type === 'cc:stream').map((m) => m.payload.stream).join();
+	const hello = () => onMessage({ source: window, data: { cc: 'ClaudeCounter', type: 'cc:hello' } });
+	return { fetch: window.fetch, posted, types, streams, hello };
 }
 
 async function waitFor(cond, ms = 500) {
@@ -71,6 +75,7 @@ async function waitFor(cond, ms = 500) {
 		t('generation_end is posted', await waitFor(() => b.types().includes('cc:generation_end')));
 		const end = b.posted.find((m) => m.type === 'cc:generation_end');
 		t('  naming the conversation', end?.payload?.conversationId === CONV);
+		t('the stream is named for reports', b.streams() === 'sse', b.streams());
 		t('message_limit is still posted', b.types().includes('cc:message_limit'));
 		t('  before the end, not instead of it',
 			b.types().indexOf('cc:message_limit') < b.types().indexOf('cc:generation_end'));
@@ -117,13 +122,20 @@ async function waitFor(cond, ms = 500) {
 		const body = new ReadableStream({ start(c) { c.enqueue(all.slice(0, 9)); c.enqueue(all.slice(9)); c.close(); } });
 		const url = 'https://claude.ai/claudeai-rpc/anthropic.bard.api.v1alpha.ConversationService/StreamTimeline';
 		// A bridge whose fetch answers with a timeline stream carrying these bytes.
-		const timelineOf = (data) => loadBridge(async () => new Response(
+		const timelineOf = (data, label = 'application/connect+proto') => loadBridge(async () => new Response(
 			data instanceof ReadableStream ? data : new ReadableStream({ start(c) { c.enqueue(data); c.close(); } }),
-			{ headers: { 'content-type': 'application/connect+proto' } }));
+			{ headers: { 'content-type': label } }));
 		const b = timelineOf(body);
 		const res = await b.fetch(url, { method: 'POST' });
 		t('the page still gets its whole stream', (await res.arrayBuffer()).byteLength === all.length);
 		t('message_limit posted from the timeline', await waitFor(() => b.types().includes('cc:message_limit')));
+		t('  and reports say the stream was read', b.streams() === 'timeline-unread,timeline', b.streams());
+		b.hello();
+		t('  said again to a content script that arrives later', b.streams().endsWith('timeline,timeline'), b.streams());
+		const mute = timelineOf(new Uint8Array(frame(0, otherMsg)));
+		await (await mute.fetch(url, { method: 'POST' })).arrayBuffer();
+		await sleep(20);
+		t('a stream nothing could be read from says so', mute.streams() === 'timeline-unread', mute.streams());
 		const w = b.posted.find((m) => m.type === 'cc:message_limit')?.payload?.windows;
 		t('  5h decoded, marked spent', w?.['5h']?.utilization === 0.98 && w['5h'].resets_at === 1787417400 && w['5h'].status === 'exceeded_limit', JSON.stringify(w));
 		t('  7d decoded', w?.['7d']?.utilization === 0.04 && w['7d'].status === 'within_limit');
@@ -173,6 +185,23 @@ async function waitFor(cond, ms = 500) {
 		chunks.push(bigFrame, new Uint8Array(frame(0, status(2))), new Uint8Array(frame(1, await gz(limitMsg))));
 		for (let i = 0; i < 40; i++) chunks.push(new Uint8Array(frame(0, junk())));
 		chunks.push(new Uint8Array(frame(0, status(4))));
+		// Since 2027-01 the same frames come as SSE, one base64 frame to a `data:` line
+		// (seen on the real site 2027-01-02). Cut into pieces that ignore line ends.
+		const line = (f) => 'data: ' + Buffer.from(f).toString('base64') + '\n\n';
+		const sseText = new TextEncoder().encode([
+			': comment\n\n', 'data: not*base64\n\n', line(frame(0, otherMsg)), line(bigFrame), line(frame(0, status(2))),
+			line(frame(1, await gz(limitMsg))), line(frame(0, status(1))), line(frame(2, enc('{}')))
+		].join(''));
+		const wrapped = timelineOf(new ReadableStream({
+			start(c) { for (let i = 0; i < sseText.length; i += 4099) c.enqueue(sseText.slice(i, i + 4099)); c.close(); }
+		}), 'text/event-stream');
+		const wrappedPage = await (await wrapped.fetch(url, { method: 'POST' })).arrayBuffer();
+		await waitFor(() => wrapped.types().includes('cc:generation_end'), 3000);
+		t('wrapped as base64 SSE: reply and usage still read', wrapped.types().join() === 'cc:generation_start,cc:message_limit,cc:generation_end', wrapped.types().join());
+		t('  with the right figures', wrapped.posted.find((m) => m.type === 'cc:message_limit')?.payload?.windows?.['7d']?.utilization === 0.04);
+		t('  reported as read', wrapped.streams() === 'timeline-unread,timeline', wrapped.streams());
+		t('  and the page gets every byte', wrappedPage.byteLength === sseText.length);
+
 		const hostile = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
 		chunks.reduce((at, c) => (hostile.set(c, at), at + c.length), 0);
 		const started = Date.now();

@@ -140,7 +140,7 @@ t('github not in host permissions', JSON.stringify(manifest.optional_host_permis
 // button silently did nothing.
 (async () => {
 	section('a long report with emoji still opens an issue');
-	const store = fakeStorage({ 'cc:diag': { build: 'b', composer: 'cds', usageFrom: 'timeline' } });
+	const store = fakeStorage({ 'cc:diag': { build: 'b', composer: 'cds', usageFrom: 'timeline', usageRequest: 'empty', replyStream: 'timeline' } });
 	const els = {};
 	const opened = [];
 	const ctx = loadWith({
@@ -165,4 +165,5 @@ t('github not in host permissions', JSON.stringify(manifest.optional_host_permis
 	let decoded;
 	try { decoded = decodeURIComponent(opened[0].split('body=')[1]); } catch { decoded = ''; }
 	t('  carrying where usage came from', decoded.includes('Usage from: timeline'));
+	t('  and why it might be missing', decoded.includes('Usage request: empty, reply stream: timeline'));
 })().then(() => process.exit(report('popup')));

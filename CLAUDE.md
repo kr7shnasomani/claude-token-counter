@@ -95,7 +95,14 @@ numbers from claude.ai's schema of 2026-10-07, checked against real frames on
 2026-10-15): the conversation's status, whose busy-to-ended edge is posted as
 `cc:generation_end` (start as `cc:generation_start`, both naming the conversation,
 since a stream can belong to another chat), and `message_limit`, posted in the SSE
-shape with `via: 'timeline'`. On the free plan REST usage is null, so for a free
+shape with `via: 'timeline'`. The stream is recognised by its address, never its
+content type: since 2027-01 claude.ai sends it as `text/event-stream`, each `data:` line
+one of the same frames in base64 (`unwrapSse`; seen on the real site 2027-01-02), and read
+as the other layout's SSE it gave no usage and no reply signals. To look at it, tap the
+`fetch` response itself: a tap on stream readers also catches claude.ai's own copy after
+unwrapping, which looks like the old format. A reply can come without
+`message_limit`: on 2027-01-02 it came with the first reply on a fresh page and when a
+percentage moved, and not on three Retries that moved nothing. On the free plan REST usage is null, so for a free
 account on the newer layout the stream is the only usage source; until it was read
 such accounts had no usage at all (reports from 2026-10-11 on). A send refused at
 the limit carries the same object JSON-encoded in `error.message`
@@ -264,7 +271,10 @@ painted, and the last five swallowed errors. `usageFrom` (its own `Usage from:` 
 says which path the last usage reading came by: `usage` (REST), `sse` (completion
 stream), `timeline` (the newer layout's stream), `refusal` (a send refused at the
 limit) or `none`, the first thing a "usage not showing" report needs. A `via` the
-bridge did not set is read as `sse`, so a page script cannot write into a report. Plain facts only, never ids or
+bridge did not set is read as `sse`, so a page script cannot write into a report.
+`usageRequest` (`ok`, `empty`, `HTTP 403`, `failed`, `none`) and `replyStream` (`sse`,
+`timeline`, `timeline-unread`, `none`) say why usage is missing: `timeline-unread` or
+`none` after a reply means claude.ai changed the stream. Plain facts only, never ids or
 conversation text. Claude has no public UI-version name; build id plus the tier
 labels is the best identifier available.
 
@@ -439,6 +449,13 @@ one would keep the test process alive — so suites drive `tick()` themselves, a
 `test/plan.test.js`). `popup.test.js` still matches against popup *source text*,
 because the popup is its own document; prefer a behaviour test where one is
 possible.
+
+## Before a release
+
+Go through "Check on the real site first" in `README.md`, and tell the user which items
+were not checked. v1.0.14 was called a fix for issue 35 on a check of where the bars sit,
+on a Pro account; usage from the reply stream was broken and nobody had looked. The free
+account has to be checked by the user.
 
 ## What the suites cannot reach
 

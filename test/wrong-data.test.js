@@ -111,6 +111,24 @@ async function boot({ org = 'org-b', cookie = true, items = {}, conversation = a
 		t('anything a page script makes up: sse', (await from()) === 'sse');
 	}
 
+	section('reports say why usage is missing');
+	{
+		const diagOf = async (opts, emit) => {
+			const { ctx, CC, tick } = await boot(opts);
+			if (emit) CC.bridge._emit('cc:stream', { stream: emit });
+			for (let i = 0; i < 6; i++) await tick();
+			return (await ctx.chrome.storage.local.get('cc:diag'))['cc:diag'];
+		};
+		const refused = await diagOf({ usage: async () => { throw new Error('HTTP 403'); } }, 'timeline-unread');
+		t('a refused request gives its status', refused.usageRequest === 'HTTP 403', refused.usageRequest);
+		t('  and the stream that could not be read', refused.replyStream === 'timeline-unread', refused.replyStream);
+		const odd = await diagOf({ usage: async () => { throw new Error('<b>secret</b>'); } }, '<b>made up</b>');
+		t('any other failure is only "failed"', odd.usageRequest === 'failed', odd.usageRequest);
+		t('  and a made-up stream is ignored', odd.replyStream === 'none', odd.replyStream);
+		const empty = await diagOf({ usage: async () => ({ five_hour: null, seven_day: null }) });
+		t('an answer with no numbers: empty', empty.usageRequest === 'empty', empty.usageRequest);
+	}
+
 	section('another chat\'s reply starting leaves this chat\'s timer alone');
 	{
 		const { CC, ui } = await boot();

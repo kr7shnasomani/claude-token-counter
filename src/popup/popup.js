@@ -323,7 +323,8 @@
 			`Layout: composer=${d.composer || 'none'}, header=${d.header || 'none'}, export=${d.exportAt || 'header'}, cds-root=${yn(d.cdsRoot)}`,
 			`Shown: tokens=${yn(d.tokens)} timer=${yn(d.timer)} usageRow=${yn(d.usageRow)} export=${yn(d.exportBtn)}`,
 			// The first question about missing usage: which route this account's layout feeds.
-			`Usage from: ${d.usageFrom || 'unknown'}`
+			`Usage from: ${d.usageFrom || 'unknown'}`,
+			`Usage request: ${d.usageRequest || 'unknown'}, reply stream: ${d.replyStream || 'unknown'}`
 		];
 		if (Array.isArray(d.floating) && d.floating.length) lines.push(`Floating, no place found: ${d.floating.join(', ')}`);
 		if (Array.isArray(d.disabled) && d.disabled.length) lines.push(`Turned off in settings: ${d.disabled.join(', ')}`);

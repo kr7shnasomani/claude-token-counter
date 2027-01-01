@@ -23,6 +23,8 @@
 	};
 
 	let lastSeenOrgId = null;
+	// Which reply stream this layout uses and whether it could be read, for bug reports.
+	let lastStream = null;
 
 	window.fetch = async (...args) => {
 		// Nothing of ours may stand between claude.ai and its own request: whatever
@@ -66,14 +68,16 @@
 		}
 
 		const contentType = response.headers.get('content-type') || '';
-		if (contentType.includes('event-stream')) {
+		// By address, before the label: this stream can come as SSE too, but is not
+		// the completion stream's kind (seen 2027-01-02).
+		if (path && response.ok && TIMELINE.test(path)) {
+			handleTimeline(response, contentType.includes('event-stream'));
+		} else if (contentType.includes('event-stream')) {
 			handleEventStream(response, completion);
 		} else if (completion) {
 			// A refused completion (rate limit, error) answers with JSON, not a stream.
 			if (!response.ok) handleRefusal(response);
 			post('cc:generation_end', completion);
-		} else if (path && response.ok && TIMELINE.test(path)) {
-			handleTimeline(response);
 		}
 
 		// Catch conversation tree fetches
@@ -101,6 +105,12 @@
 
 	function post(type, payload) {
 		window.postMessage({ cc: CC_MARKER, type, payload }, TARGET_ORIGIN);
+	}
+
+	function noteStream(stream) {
+		if (stream === lastStream) return;
+		lastStream = stream;
+		post('cc:stream', { stream });
 	}
 
 	function postResponse(requestId, ok, payload, error) {
@@ -151,6 +161,7 @@
 	 * That is why this reads to the end rather than stopping at `message_limit`.
 	 */
 	async function handleEventStream(response, completion) {
+		if (completion) noteStream('sse');
 		try {
 			const cloned = response.clone();
 			const reader = cloned.body?.getReader?.();
@@ -215,8 +226,40 @@
 	const MAX_FRAME_BYTES = 64 * 1024 * 1024;
 	const UTF8 = new TextDecoder();
 
+	/** The bytes inside an SSE body whose every `data:` line is base64. */
+	function unwrapSse(body) {
+		const decoder = new TextDecoder();
+		// Pieces of the line still arriving: a long chat's first one is megabytes.
+		let parts = [];
+		let size = 0;
+		return body.pipeThrough(new TransformStream({
+			transform(chunk, controller) {
+				const pieces = decoder.decode(chunk, { stream: true }).split('\n');
+				pieces.forEach((piece, i) => {
+					parts.push(piece);
+					size += piece.length;
+					if (size > MAX_FRAME_BYTES * 2) throw new Error('line too long');
+					if (i === pieces.length - 1) return; // not ended yet
+					const line = parts.join('');
+					parts = [];
+					size = 0;
+					if (!line.startsWith('data:')) return;
+					let raw;
+					try {
+						raw = atob(line.slice(5).trim());
+					} catch {
+						return; // one bad line, not the rest of the stream
+					}
+					const bytes = new Uint8Array(raw.length);
+					for (let j = 0; j < raw.length; j++) bytes[j] = raw.charCodeAt(j);
+					controller.enqueue(bytes);
+				});
+			}
+		}));
+	}
+
 	/**
-	 * Reads a clone of the timeline stream. Two things travel on it that the newer
+	 * Reads a clone of the timeline stream, raw or (`asSse`) as base64 SSE lines. Two things travel on it that the newer
 	 * layout has nowhere else: message_limit (usage), posted in the completion
 	 * stream's shape, and the conversation's status, whose busy-to-ended edge is the
 	 * end of a reply, posted as generation_end exactly as a completion stream's close
@@ -224,13 +267,16 @@
 	 * reply can flip it on and off between two looks. Field numbers are from
 	 * claude.ai's own schema (2026-10-07), see `timelineEvent`.
 	 */
-	async function handleTimeline(response) {
+	async function handleTimeline(response, asSse) {
 		// Per conversation: one stream can carry updates for more than one chat, and
 		// another chat going idle must not end this one's reply.
 		const busy = new Set();
+		// Until a message decodes. A reconnect does not take back what was read before.
+		if (lastStream !== 'timeline') noteStream('timeline-unread');
 		try {
-			const reader = response.clone().body?.getReader?.();
-			if (!reader) return;
+			const body = response.clone().body;
+			if (!body) return;
+			const reader = (asSse ? unwrapSse(body) : body).getReader();
 			// Grown by doubling and compacted after each pass: a long chat's first
 			// message is the whole conversation, and appending chunk by chunk to a
 			// fresh copy each time cost a full copy per chunk.
@@ -266,6 +312,7 @@
 					try {
 						const payload = flags & 1 ? new Uint8Array(await new Response(new Blob([frame]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : frame;
 						const { limit, status, conversationId } = timelineEvent(payload);
+						if (limit || status || conversationId) noteStream('timeline');
 						if (limit) post('cc:message_limit', limit);
 						const id = safeId(conversationId) || '';
 						if (BUSY.has(status) && !busy.has(id)) {
@@ -379,10 +426,11 @@
 		if (event.source !== window) return;
 		const data = event.data;
 		if (!data || data.cc !== CC_MARKER) return;
-		// This runs before the content script exists, so an org id seen in that time
-		// went to nobody. Said again when the content script arrives.
+		// This runs before the content script exists, so an org id or stream seen in that
+		// time went to nobody. Said again when the content script arrives.
 		if (data.type === 'cc:hello') {
 			if (lastSeenOrgId) post('cc:org', { orgId: lastSeenOrgId });
+			if (lastStream) post('cc:stream', { stream: lastStream });
 			return;
 		}
 		if (data.type !== 'cc:request') return;

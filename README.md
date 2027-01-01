@@ -140,6 +140,23 @@ in CI.
 
 ## Releasing
 
+### Check on the real site first
+
+The suites test this code against saved copies of Claude's data, so they pass even when claude.ai has changed. Load the exact build being released in a real browser and, on **both a free and a paid account**:
+
+- [ ] Open an old chat, start a new one, send a message, and press Retry.
+- [ ] After each, the token count, cache timer and both usage bars are right, and the bars sit inside the message box.
+- [ ] Popup: the limits match the page, and refresh works.
+- [ ] A reply alone updates usage on the free account. Paid accounts also get it from a separate request, which hides a broken stream.
+- [ ] Start a bug report in the popup (no need to submit it): after a reply, `reply stream` says `sse` or `timeline`, not `none` or `timeline-unread`.
+- [ ] Repeat one message at phone width, and if the change touches the network code or layout, in Firefox.
+- [ ] Nothing of ours shows on the sign-in or settings pages.
+- [ ] For a reported bug: it was reproduced before the fix, and the fix was seen working on the same kind of account. Until then, do not call it fixed on the issue.
+
+Write down anything that could not be checked in the release notes or the issue.
+
+### Publish
+
 Bump `version` in `manifest.json`, `package.json` and `package-lock.json` (the tests fail if they disagree) and push to `main`. If no `v<version>` tag exists yet, the workflow runs the tests and lint, creates the tag and release, builds the Chrome and Firefox artifacts, verifies nothing unwanted was packaged, and publishes them with a `SHA256SUMS.txt`. When the Chrome Web Store credentials are set as repository secrets it also uploads the Chrome zip to the store as a draft, which still needs **Submit for review** in the developer dashboard; without them that step is skipped and the zip is uploaded by hand. Releases are cut from `main` only, and pushing a tag by hand no longer does anything (a manual run from the Actions tab retries a failed release). Every action is pinned to a commit SHA. See [SECURITY.md](SECURITY.md) for the dependency policy.
 
 ## Credits

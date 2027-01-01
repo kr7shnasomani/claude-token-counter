@@ -67,6 +67,10 @@
 	// Where the last reading came from, for bug reports: which of the three paths
 	// this account's layout actually feeds is the first thing a report needs.
 	let usageSource = 'none';
+	// And why there may be none: how the last usage request went, and whether the
+	// reply stream was seen and could be read.
+	let usageRequest = 'none';
+	let replyStream = 'none';
 	// A usage answer still carrying an ended window is asked again, this many times.
 	let expiredRetries = 0;
 	const rolloverHandledForResetMs = { five_hour: null, seven_day: null };
@@ -130,7 +134,8 @@
 		let raw;
 		try {
 			raw = await CC.bridge.requestUsage(orgId);
-		} catch {
+		} catch (e) {
+			usageRequest = String(e?.message).match(/^HTTP \d{3}$/)?.[0] || 'failed';
 			return;
 		} finally {
 			usageFetchInFlight = false;
@@ -139,6 +144,7 @@
 		// A reading from a reply's stream that landed while this was in flight is newer.
 		if (lastUsageUpdateMs > askedAt) return;
 		const parsed = parseUsageFromUsageEndpoint(raw);
+		usageRequest = parsed ? 'ok' : 'empty';
 		// A successful response carrying no windows is an answer, not a failure: this
 		// plan does not publish usage until a message has been sent.
 		usageEmpty = !parsed;
@@ -232,7 +238,7 @@
 			});
 		}
 		try {
-			const diag = { ...ui.getDiagnostics(), plan: planLabel, usageFrom: usageSource };
+			const diag = { ...ui.getDiagnostics(), plan: planLabel, usageFrom: usageSource, usageRequest, replyStream };
 			const text = JSON.stringify(diag);
 			if (text === lastDiag) return;
 			lastDiag = text;
@@ -441,6 +447,10 @@
 	CC.bridge.on('cc:generation_end', handleGenerationEnd);
 	CC.bridge.on('cc:conversation', handleConversationPayload);
 	CC.bridge.on('cc:message_limit', handleMessageLimit);
+	CC.bridge.on('cc:stream', ({ stream } = {}) => {
+		// Known values only: a page script must not be able to write into a report.
+		if (['sse', 'timeline', 'timeline-unread'].includes(stream)) replyStream = stream;
+	});
 
 	async function handleUrlChange() {
 		const previous = currentConversationId;
